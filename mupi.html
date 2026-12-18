@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mupi Slideshow</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; cursor:none; }
+  .slide { position:absolute; top:0; left:0; right:0; bottom:0; opacity:0; transition:opacity var(--fade,1s) ease; }
+  .slide.show { opacity:1; }
+  .slide .bg { position:absolute; top:-5%; left:-5%; right:-5%; bottom:-5%;
+               background-size:cover; background-position:center; filter:blur(30px) brightness(.5); }
+  .slide .fg { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain; }
+  .slide.cover .fg { object-fit:cover; }
+  .slide.cover .bg { display:none; }
+  #empty { color:#888; font:20px sans-serif; text-align:center; position:absolute; top:45%; width:100%; display:none; }
+</style>
+</head>
+<body>
+<div id="empty">No photos found.<br>Put images in the "photos" folder<br>or edit the PHOTOS list in mupi.html.</div>
+
+<script>
+/* ===== SETTINGS (can also be overridden in the URL, e.g. mupi.html?interval=5&fit=cover&shuffle=1) ===== */
+const CONFIG = {
+  folder:   'photos/',   // folder next to this file (auto-detected when served over http)
+  photos:   [],          // manual fallback list, e.g. ['photos/a.jpg', 'photos/b.png']
+  interval: 8,           // seconds each photo is shown
+  fade:     1,           // crossfade duration in seconds
+  fit:      'contain',   // 'contain' = whole photo + blurred backdrop, 'cover' = fill screen (crops)
+  shuffle:  false        // random order
+};
+/* ========================================================================================== */
+
+const q = new URLSearchParams(location.search);
+if (q.has('folder'))   CONFIG.folder   = q.get('folder').replace(/\/?$/, '/');
+if (q.has('interval')) CONFIG.interval = parseFloat(q.get('interval')) || CONFIG.interval;
+if (q.has('fade'))     CONFIG.fade     = parseFloat(q.get('fade')) || CONFIG.fade;
+if (q.has('fit'))      CONFIG.fit      = q.get('fit');
+if (q.has('shuffle'))  CONFIG.shuffle  = q.get('shuffle') !== '0';
+document.documentElement.style.setProperty('--fade', CONFIG.fade + 's');
+
+const IMG_RE = /\.(jpe?g|png|gif|webp|bmp)$/i;
+
+async function discover() {
+  // 1) photos.json next to this page (works on GitHub Pages and any static host)
+  try {
+    const r = await fetch('photos.json', { cache: 'no-store' });
+    if (r.ok) {
+      const names = await r.json();
+      if (Array.isArray(names) && names.length) {
+        return names.map(n => /^(https?:|\/)/.test(n) ? n : CONFIG.folder + n);
+      }
+    }
+  } catch (e) { /* fall through */ }
+  // 2) Directory listing: works when the page is served by a web server that lists directories (e.g. python -m http.server)
+  try {
+    const r = await fetch(CONFIG.folder, { cache: 'no-store' });
+    if (!r.ok) throw new Error('no listing');
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const found = [...doc.querySelectorAll('a')]
+      .map(a => a.getAttribute('href'))
+      .filter(h => h && IMG_RE.test(h.split('?')[0]))
+      .map(h => h.startsWith('http') || h.startsWith('/') ? h : CONFIG.folder + h);
+    if (found.length) return found;
+  } catch (e) { /* fall through to manual list */ }
+  return CONFIG.photos.slice();
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function preload(src) {
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => res(true);
+    im.onerror = () => res(false);
+    im.src = src;
+  });
+}
+
+function makeSlide(src) {
+  const d = document.createElement('div');
+  d.className = 'slide' + (CONFIG.fit === 'cover' ? ' cover' : '');
+  const bg = document.createElement('div');
+  bg.className = 'bg';
+  bg.style.backgroundImage = 'url("' + src + '")';
+  const fg = document.createElement('img');
+  fg.className = 'fg';
+  fg.src = src;
+  d.appendChild(bg);
+  d.appendChild(fg);
+  return d;
+}
+
+let current = null;
+function show(src) {
+  const s = makeSlide(src);
+  document.body.appendChild(s);
+  void s.offsetWidth;            // force reflow so the fade triggers
+  s.classList.add('show');
+  if (current) {
+    const old = current;
+    old.classList.remove('show');
+    setTimeout(() => old.remove(), CONFIG.fade * 1000 + 200);
+  }
+  current = s;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function run() {
+  while (true) {
+    let list = await discover();
+    if (!list.length) {
+      document.getElementById('empty').style.display = 'block';
+      await sleep(5000);       // keep checking in case photos get added
+      continue;
+    }
+    document.getElementById('empty').style.display = 'none';
+    if (CONFIG.shuffle) shuffle(list);
+    for (const src of list) {
+      if (!(await preload(src))) continue;   // skip broken files
+      show(src);
+      await sleep(CONFIG.interval * 1000);
+    }
+    // loop restarts and re-scans the folder, so newly added photos appear automatically
+  }
+}
+run();
+</script>
+</body>
+</html>
