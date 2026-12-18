@@ -6,8 +6,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   html, body { margin:0; height:100%; background:#000; overflow:hidden; cursor:none; }
-  .slide { position:absolute; top:0; left:0; right:0; bottom:0; opacity:0; transition:opacity var(--fade,1s) ease; }
-  .slide.show { opacity:1; }
+  /* Mupi-style: the next poster rolls up from below while the current one rolls out the top */
+  .slide { position:absolute; top:0; left:0; right:0; bottom:0; overflow:hidden;
+           transform:translateY(100%); will-change:transform;
+           transition:transform var(--fade,1.5s) cubic-bezier(.65,0,.35,1); }
+  .slide.show { transform:translateY(0); }
+  .slide.out  { transform:translateY(-100%); }
+  /* optional plain crossfade: ?anim=fade */
+  body.fadeanim .slide { transform:none; opacity:0; transition:opacity var(--fade,1.5s) ease; }
+  body.fadeanim .slide.show { opacity:1; }
+  body.fadeanim .slide.out { opacity:0; transform:none; }
   .slide .bg { position:absolute; top:-5%; left:-5%; right:-5%; bottom:-5%;
                background-size:cover; background-position:center; filter:blur(30px) brightness(.5); }
   .slide .fg { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain; }
@@ -24,9 +32,10 @@
 const CONFIG = {
   folder:   'photos/',   // folder next to this file (auto-detected when served over http)
   photos:   [],          // manual fallback list, e.g. ['photos/a.jpg', 'photos/b.png']
-  interval: 8,           // seconds each photo is shown
-  fade:     1,           // crossfade duration in seconds
-  fit:      'contain',   // 'contain' = whole photo + blurred backdrop, 'cover' = fill screen (crops)
+  interval: 15,           // seconds each photo is shown
+  fade:     3,         // duration of the scroll/transition in seconds
+  anim:     'slide',     // 'slide' = vertical Mupi scroll, 'fade' = crossfade
+  fit:      'cover',   // 'contain' = whole photo + blurred backdrop, 'cover' = fill screen (crops)
   shuffle:  false        // random order
 };
 /* ========================================================================================== */
@@ -36,6 +45,8 @@ if (q.has('folder'))   CONFIG.folder   = q.get('folder').replace(/\/?$/, '/');
 if (q.has('interval')) CONFIG.interval = parseFloat(q.get('interval')) || CONFIG.interval;
 if (q.has('fade'))     CONFIG.fade     = parseFloat(q.get('fade')) || CONFIG.fade;
 if (q.has('fit'))      CONFIG.fit      = q.get('fit');
+if (q.has('anim'))     CONFIG.anim     = q.get('anim');
+if (CONFIG.anim === 'fade') document.body.classList.add('fadeanim');
 if (q.has('shuffle'))  CONFIG.shuffle  = q.get('shuffle') !== '0';
 document.documentElement.style.setProperty('--fade', CONFIG.fade + 's');
 
@@ -106,6 +117,7 @@ function show(src) {
   if (current) {
     const old = current;
     old.classList.remove('show');
+    old.classList.add('out');
     setTimeout(() => old.remove(), CONFIG.fade * 1000 + 200);
   }
   current = s;
